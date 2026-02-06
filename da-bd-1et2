@@ -1,0 +1,183 @@
+# ==================== APP STREAMLIT COMPLET (PARTIE 1 + 2) ====================
+
+# --- Libraries ---
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+
+# --- Configuration ---
+st.set_page_config(page_title="CO2 Emissions Dashboard", page_icon="🌎", layout="wide")
+
+# --- Title ---
+st.title("🌎 Challenge CO2 Emissions - Dashboard Complet")
+st.markdown("Analyse des émissions de CO2 par habitant dans le monde")
+
+# --- Load the dataframes ---
+@st.cache_data
+def load_data():
+    # Charger CO2 data
+    co2_df = pd.read_csv('../data/CO2_per_capita.csv', sep=';')
+    
+    # Charger geo data
+    geo_data = pd.read_csv('../data/geo_data.csv')
+    geo_data_selected = geo_data[['Three_Letter_Country_Code', 'Continent_Name']]
+    
+    # Faire le join
+    co2_df_with_continent = co2_df.merge(
+        geo_data_selected,
+        left_on='Country Code',
+        right_on='Three_Letter_Country_Code',
+        how='left'
+    )
+    
+    # Nettoyer
+    co2_df_clean = co2_df_with_continent.dropna(subset=['CO2 Per Capita (metric tons)'])
+    
+    return co2_df_clean
+
+co2_df = load_data()
+
+# --- Sidebar pour les contrôles ---
+st.sidebar.header("⚙️ Contrôles")
+
+# Slider pour années
+min_year = int(co2_df['Year'].min())
+max_year = int(co2_df['Year'].max())
+
+year_range = st.sidebar.slider(
+    "📅 Période d'analyse",
+    min_value=min_year,
+    max_value=max_year,
+    value=(2000, 2010)
+)
+
+start_year = year_range[0]
+end_year = year_range[1]
+
+# Selectbox pour nombre de pays
+nb_countries = st.sidebar.selectbox(
+    "🔢 Nombre de pays à afficher",
+    options=[3, 5, 10, 20, 30],
+    index=2
+)
+
+# --- Afficher le dataset ---
+with st.expander("📊 Voir le dataset"):
+    st.dataframe(co2_df.head(100))
+    st.write(f"Total: {len(co2_df)} lignes")
+
+# --- PARTIE 1 : Graphiques de base ---
+st.header("📊 PARTIE 1 : Analyse de base")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.subheader("Top émetteurs (sans continent)")
+    
+    # Fonction v1
+    def top_n_emitters(df, start_year, end_year, nb_displayed):
+        df_filtered = df[(df['Year'] >= start_year) & (df['Year'] <= end_year)]
+        df_grouped = df_filtered.groupby('Country Name')['CO2 Per Capita (metric tons)'].mean().reset_index()
+        df_top = df_grouped.sort_values('CO2 Per Capita (metric tons)', ascending=False).head(nb_displayed)
+        
+        fig = px.bar(
+            df_top,
+            x='Country Name',
+            y='CO2 Per Capita (metric tons)',
+            title=f'Top {nb_displayed} émetteurs ({start_year}-{end_year})',
+            color='CO2 Per Capita (metric tons)',
+            color_continuous_scale='Reds'
+        )
+        fig.update_layout(xaxis_tickangle=-45, height=500)
+        return fig
+    
+    fig_bar = top_n_emitters(co2_df, start_year, end_year, nb_countries)
+    st.plotly_chart(fig_bar, use_container_width=True)
+
+with col2:
+    st.subheader("Carte scatter_geo (sans continent)")
+    
+    fig_scatter = px.scatter_geo(
+        co2_df[co2_df['Year'].between(start_year, end_year)],
+        locations='Country Code',
+        color='CO2 Per Capita (metric tons)',
+        size='CO2 Per Capita (metric tons)',
+        hover_name='Country Name',
+        projection='natural earth',
+        color_continuous_scale='Reds',
+        size_max=30
+    )
+    fig_scatter.update_layout(height=500, geo=dict(showframe=False, showcoastlines=True))
+    st.plotly_chart(fig_scatter, use_container_width=True)
+
+# --- PARTIE 2 : Graphiques avec continents ---
+st.header("🌍 PARTIE 2 : Analyse par continent")
+
+col3, col4 = st.columns(2)
+
+with col3:
+    st.subheader("Top émetteurs (avec couleurs continents)")
+    
+    # Fonction v2
+    def top_n_emitters_v2(df, start_year, end_year, nb_displayed):
+        df_filtered = df[(df['Year'] >= start_year) & (df['Year'] <= end_year)]
+        df_grouped = df_filtered.groupby(['Country Name', 'Continent_Name'])['CO2 Per Capita (metric tons)'].mean().reset_index()
+        df_top = df_grouped.sort_values('CO2 Per Capita (metric tons)', ascending=False).head(nb_displayed)
+        
+        fig = px.bar(
+            df_top,
+            x='Country Name',
+            y='CO2 Per Capita (metric tons)',
+            color='Continent_Name',
+            title=f'Top {nb_displayed} émetteurs par continent ({start_year}-{end_year})',
+            labels={'Continent_Name': 'Continent'}
+        )
+        fig.update_layout(xaxis_tickangle=-45, height=500)
+        return fig
+    
+    fig_bar_v2 = top_n_emitters_v2(co2_df, start_year, end_year, nb_countries)
+    st.plotly_chart(fig_bar_v2, use_container_width=True)
+
+with col4:
+    st.subheader("Carte scatter_geo (avec couleurs continents)")
+    
+    fig_scatter_v2 = px.scatter_geo(
+        co2_df[co2_df['Year'].between(start_year, end_year)],
+        locations='Country Code',
+        color='Continent_Name',
+        size='CO2 Per Capita (metric tons)',
+        hover_name='Country Name',
+        hover_data=['CO2 Per Capita (metric tons)'],
+        projection='natural earth',
+        size_max=30
+    )
+    fig_scatter_v2.update_layout(height=500, geo=dict(showframe=False, showcoastlines=True))
+    st.plotly_chart(fig_scatter_v2, use_container_width=True)
+
+# --- Carte Choropleth (pleine largeur) ---
+st.subheader("🗺️ Carte Choropleth interactive")
+
+# Choix de l'année pour le choropleth
+selected_year = st.slider("Année pour la carte choropleth", min_year, max_year, 2010)
+
+fig_choropleth = px.choropleth(
+    co2_df[co2_df['Year'] == selected_year],
+    locations='Country Code',
+    color='CO2 Per Capita (metric tons)',
+    hover_name='Country Name',
+    hover_data=['Continent_Name', 'CO2 Per Capita (metric tons)'],
+    color_continuous_scale='Reds',
+    title=f'Émissions de CO2 par habitant - {selected_year}'
+)
+
+fig_choropleth.update_layout(
+    height=600,
+    geo=dict(showframe=False, showcoastlines=True, projection_type='natural earth')
+)
+
+st.plotly_chart(fig_choropleth, use_container_width=True)
+
+# --- Footer ---
+st.markdown("---")
+st.markdown("💡 **Astuce**: Utilisez les contrôles dans la barre latérale pour explorer les données!")
+st.markdown("🌍 **Source**: Dataset CO2 per capita")
